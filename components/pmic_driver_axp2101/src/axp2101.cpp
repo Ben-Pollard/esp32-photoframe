@@ -86,10 +86,28 @@ static void charge_watchdog_task(void *arg)
     int last_hour = -1;
     bool warned_6h = false;
     bool warned_12h = false;
+    bool was_charging = false;
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(60000));
-        if (!axp2101.isCharging()) {
+        bool charging = axp2101.isCharging();
+
+        // Log the transitions, not just the steady state: the interesting
+        // moments are termination (what status did it end in, how long did it
+        // take) and recharge (did it start again once the cell sagged).
+        if (was_charging && !charging) {
+            int hours = start_us ? (int) ((esp_timer_get_time() - start_us) / 3600000000LL) : -1;
+            ESP_LOGI("axp2101_chg",
+                     "Charging stopped after %dh: status %d, %umV, usb %d",
+                     hours, (int) axp2101.getChargerStatus(),
+                     (unsigned) axp2101.getBattVoltage(), (int) axp2101.isVbusIn());
+        } else if (!was_charging && charging) {
+            ESP_LOGI("axp2101_chg", "Charging started: status %d, %umV",
+                     (int) axp2101.getChargerStatus(), (unsigned) axp2101.getBattVoltage());
+        }
+        was_charging = charging;
+
+        if (!charging) {
             start_us = 0;
             last_hour = -1;
             warned_6h = warned_12h = false;
