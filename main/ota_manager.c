@@ -36,6 +36,11 @@ static ota_status_t ota_status = {.state = OTA_STATE_IDLE,
                                   .progress_percent = 0};
 
 static SemaphoreHandle_t ota_status_mutex = NULL;
+// Signalled when a check task finishes. Polling ota_status.state immediately
+// after spawning the task was a race: the task had not set CHECKING yet, so the
+// wait exited at once and the caller reported the stale update_available flag --
+// "no update" while the check in fact found one.
+static SemaphoreHandle_t ota_check_done = NULL;
 static bool update_available = false;
 static char firmware_url[256] = "";
 
@@ -355,6 +360,9 @@ static void ota_check_task(void *pvParameter)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to fetch release info");
         set_ota_state(OTA_STATE_ERROR, "Failed to check for updates");
+        if (ota_check_done) {
+            xSemaphoreGive(ota_check_done);
+        }
         vTaskDelete(NULL);
         return;
     }
@@ -392,6 +400,9 @@ static void ota_check_task(void *pvParameter)
         ha_notify_update();
     }
 
+    if (ota_check_done) {
+        xSemaphoreGive(ota_check_done);
+    }
     vTaskDelete(NULL);
 }
 
@@ -505,6 +516,11 @@ esp_err_t ota_manager_init(void)
         ESP_LOGE(TAG, "Failed to create OTA status mutex");
         return ESP_ERR_NO_MEM;
     }
+    ota_check_done = xSemaphoreCreateBinary();
+    if (ota_check_done == NULL) {
+        ESP_LOGE(TAG, "Failed to create OTA check completion semaphore");
+        return ESP_ERR_NO_MEM;
+    }
 
     // Get current firmware version
     const esp_app_desc_t *app_desc = esp_app_get_description();
@@ -544,13 +560,23 @@ esp_err_t ota_check_for_update(bool *update_available_out, int timeout)
         return ESP_ERR_INVALID_STATE;
     }
 
-    update_available = false;
-    xTaskCreate(&ota_check_task, "ota_check_task", 12288, NULL, 5, NULL);
+    if (!ota_check_done) {
+        return ESP_ERR_INVALID_STATE;
+    }
 
-    // Wait for check to complete (with timeout)
-    while (timeout > 0 && ota_status.state == OTA_STATE_CHECKING) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        timeout--;
+    // Drain any stale completion from an earlier run before starting a new one.
+    xSemaphoreTake(ota_check_done, 0);
+    update_available = false;
+
+    if (xTaskCreate(&ota_check_task, "ota_check_task", 12288, NULL, 5, NULL) != pdPASS) {
+        return ESP_FAIL;
+    }
+
+    // Block until the task signals, rather than sampling a state it may not have
+    // set yet. A timeout still yields the current value, so a slow check cannot
+    // hang the HTTP handler indefinitely.
+    if (timeout > 0) {
+        xSemaphoreTake(ota_check_done, pdMS_TO_TICKS(timeout * 1000));
     }
 
     if (update_available_out) {
