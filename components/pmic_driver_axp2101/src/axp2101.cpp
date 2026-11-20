@@ -43,6 +43,81 @@ static int AXP2101_SLAVE_Write(uint8_t devAddr, uint8_t regAddr, uint8_t *data, 
     return (ret == ESP_OK) ? 0 : -1;
 }
 
+
+// REG 67H -- charger safety timers. Defaults per the datasheet are enabled with
+// a 12h whole-cycle limit and a 60min pre-charge limit; on expiry the PMU drops
+// to "battery safe mode" (10mA trickle) and raises an IRQ, which is the only
+// thing that stops a pack that never reaches terminal voltage. We read it back
+// rather than assume, and enable it if it is off.
+static void charge_timer_config(void)
+{
+    int v = axp2101.readRegister(0x67);
+    if (v < 0) {
+        ESP_LOGW("axp2101_init_log", "Could not read charger timer register (0x67)");
+        return;
+    }
+
+    if ((v & 0x40) == 0) {
+        // Safety timer disabled: enable it with the 12h default.
+        int fixed = (v | 0x40) & ~0x30;
+        fixed |= 0x20;  // 5:4 = 10 -> 12 hours
+        if (axp2101.writeRegister(0x67, fixed) == 0) {
+            ESP_LOGW("axp2101_init_log",
+                     "Charger safety timer was disabled; enabled with 12h limit");
+            v = fixed;
+        }
+    }
+
+    static const int done_hours[4] = {5, 8, 12, 20};
+    static const int pre_minutes[4] = {40, 50, 60, 70};
+    ESP_LOGI("axp2101_init_log",
+             "Charger timers (reg67=0x%02x): cycle %s %dh, pre-charge %s %dmin",
+             v, (v & 0x40) ? "enabled" : "DISABLED", done_hours[(v >> 4) & 0x03],
+             (v & 0x04) ? "enabled" : "disabled", pre_minutes[v & 0x03]);
+}
+
+// Watches how long charging actually lasts. The PMIC timer above is the real
+// protection; this exists so a pack that never terminates is visible in the log
+// rather than silently sitting at 4.2V until the 12h fallback.
+static void charge_watchdog_task(void *arg)
+{
+    (void) arg;
+    int64_t start_us = 0;
+    int last_hour = -1;
+    bool warned_6h = false;
+    bool warned_12h = false;
+
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(60000));
+        if (!axp2101.isCharging()) {
+            start_us = 0;
+            last_hour = -1;
+            warned_6h = warned_12h = false;
+            continue;
+        }
+        if (start_us == 0) {
+            start_us = esp_timer_get_time();
+            continue;
+        }
+        int hours = (int) ((esp_timer_get_time() - start_us) / 3600000000LL);
+        if (hours != last_hour) {
+            ESP_LOGI("axp2101_chg", "Charging %dh: %umV, status %d", hours,
+                     (unsigned) axp2101.getBattVoltage(), (int) axp2101.getChargerStatus());
+            last_hour = hours;
+        }
+        if (hours >= 6 && !warned_6h) {
+            ESP_LOGW("axp2101_chg", "Still charging after 6h - check the pack if this repeats");
+            warned_6h = true;
+        }
+        if (hours >= 12 && !warned_12h) {
+            ESP_LOGW("axp2101_chg",
+                     "Still charging after 12h: the PMIC safety timer should have "
+                     "dropped to 10mA. The pack may be unable to reach 4.2V.");
+            warned_12h = true;
+        }
+    }
+}
+
 void axp2101_init(i2c_master_bus_handle_t i2c_bus, gpio_num_t irq_pin)
 {
     // Wake AXP2101 PMIC by toggling its IRQ pin low for >16ms.
@@ -144,6 +219,9 @@ void axp2101_cmd_init(void)
         axp2101.enableButtonBatteryCharge();
         ESP_LOGW("axp2101_init_log", "Enable Button Battery charge");
     }
+
+    charge_timer_config();
+    xTaskCreate(charge_watchdog_task, "chg_watch", 3072, NULL, 3, NULL);
 
     // One line per boot: enough to tell whether TS is measuring plausibly and
     // whether charging is actually proceeding. Recurring charge state is
