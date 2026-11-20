@@ -87,9 +87,15 @@ void axp2101_i2c_prot_init(void)
 
 void axp2101_cmd_init(void)
 {
-    ///* Set up the startup battery temperature management. disableTSPinMeasure() - Disable battery
-    /// temperature measurement. */
-    axp2101.disableTSPinMeasure();
+    ///* Battery temperature. The board carries a 10K NTC on TS, and measuring it
+    /// is the only cell-level protection available here: there is no protection IC
+    /// on the board, and whether the pack has its own PCM cannot be verified. With
+    /// TS measurement disabled the AXP2101 ignores temperature entirely and will
+    /// hold a degraded cell at 4.2V indefinitely. */
+    if (!axp2101.enableTSPinMeasure()) {
+        ESP_LOGE("axp2101_init_log", "Failed to enable TS pin (NTC) measurement");
+    }
+    axp2101.enableTemperatureMeasure();
     int data = axp2101.readRegister(0x26);
     ESP_LOGW("axp2101_init_log", "reg_26:0x%02x", data);
     if (data & 0x01) {
@@ -138,6 +144,15 @@ void axp2101_cmd_init(void)
         axp2101.enableButtonBatteryCharge();
         ESP_LOGW("axp2101_init_log", "Enable Button Battery charge");
     }
+
+    // One line per boot: enough to tell whether TS is measuring plausibly and
+    // whether charging is actually proceeding. Recurring charge state is
+    // available from GET /api/battery.
+    ESP_LOGI("axp2101_init_log",
+             "Power telemetry: ts_raw=%u die=%.1fC chg_status=%d vbat=%umV charging=%d",
+             (unsigned) axp2101.getTsTemperature(), axp2101.getTemperature(),
+             (int) axp2101.getChargerStatus(), (unsigned) axp2101.getBattVoltage(),
+             (int) axp2101.isCharging());
     if (axp2101.getDC1Voltage() != 3300) {
         axp2101.setDC1Voltage(3300);
         ESP_LOGW("axp2101_init_log", "Set DCDC1 to output 3V3");
