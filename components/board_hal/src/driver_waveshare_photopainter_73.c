@@ -200,6 +200,11 @@ bool board_hal_is_charging(void)
     return axp2101_is_charging();
 }
 
+bool board_hal_is_battery_full(void)
+{
+    return axp2101_is_charge_done();
+}
+
 bool board_hal_is_usb_connected(void)
 {
     return axp2101_is_usb_connected();

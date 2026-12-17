@@ -426,6 +426,14 @@ bool axp2101_is_charging(void)
     return axp2101.isCharging();
 }
 
+bool axp2101_is_charge_done(void)
+{
+    // CHG_DONE means the charger terminated normally with the battery at its
+    // target voltage -- distinct from "not charging" (cable absent, fault, or
+    // TS suspend).
+    return axp2101.getChargerStatus() == XPOWERS_AXP2101_CHG_DONE_STATE;
+}
+
 bool axp2101_is_battery_connected(void)
 {
     return axp2101.isBatteryConnect();

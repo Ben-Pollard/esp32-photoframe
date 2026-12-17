@@ -277,11 +277,11 @@ esp_err_t display_manager_show_warning(const char *headline, const char *line1, 
     return ESP_OK;
 }
 
-// A caption plate in the bottom-left: a light card with dark lettering. The card
-// is opaque, so the text reads regardless of what the picture is doing behind
-// it -- the alternative, lettering straight onto a photograph, is unreadable on
-// half of all days.
-static void draw_day_label(const char *s)
+// A caption plate in a bottom corner: a light card with dark lettering. The
+// card is opaque, so the text reads regardless of what the picture is doing
+// behind it -- the alternative, lettering straight onto a photograph, is
+// unreadable on half of all days.
+static void draw_corner_label(const char *s, bool right_aligned)
 {
     if (!s || !s[0]) {
         return;
@@ -307,11 +307,29 @@ static void draw_day_label(const char *s)
         ESP_LOGW(TAG, "Label \"%s\" does not fit the panel; skipping", s);
         return;
     }
-    const int x0 = margin;
+    const int x0 = right_aligned ? view_w - margin - box_w : margin;
     const int y0 = view_h - margin - box_h;
 
     badge_fill(rotated, x0, y0, x0 + box_w - 1, y0 + box_h - 1, white);
     draw_label_text(rotated, x0 + pad, y0 + pad, s, black);
+}
+
+static void draw_day_label(const char *s)
+{
+    draw_corner_label(s, false);
+}
+
+static void draw_full_battery_label(void)
+{
+    // Only while the battery is connected and charging has actually completed
+    // with external power still present. A disconnected pack on wired power
+    // shows nothing.
+    if (!board_hal_is_battery_connected() || !board_hal_is_usb_connected() ||
+        !board_hal_is_battery_full()) {
+        return;
+    }
+    ESP_LOGI(TAG, "Battery full on charger, drawing full-charge label");
+    draw_corner_label("Full - remove charger", true);
 }
 
 static void draw_low_battery_badge(void)
@@ -445,6 +463,7 @@ esp_err_t display_manager_show_image(const char *filename)
     // This is a blocking call that takes ~25-30 seconds for 7-color e-paper
     // It handles: Power On -> Send Data -> Refresh -> Power Off
     draw_low_battery_badge();
+    draw_full_battery_label();
 
     ESP_LOGI(TAG, "Calling epaper_display...");
     epaper_display(epd_image_buffer);
@@ -495,6 +514,7 @@ esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, 
     ESP_LOGI(TAG, "Free heap before epaper_display: %lu bytes", esp_get_free_heap_size());
 
     draw_low_battery_badge();
+    draw_full_battery_label();
 
     ESP_LOGI(TAG, "Calling epaper_display...");
     epaper_display(epd_image_buffer);
@@ -684,6 +704,7 @@ esp_err_t display_manager_end_rgb_stream(bool show, const display_publish_t *pub
         if (pub && pub->overlay_label) {
             draw_day_label(pub->overlay_label);
         }
+        draw_full_battery_label();
 
         ESP_LOGI(TAG, "Starting e-paper display update (this takes ~30 seconds)");
         epaper_display(epd_image_buffer);

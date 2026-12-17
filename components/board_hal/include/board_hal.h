@@ -101,6 +101,17 @@ int board_hal_get_battery_voltage(void);
 bool board_hal_is_charging(void);
 
 /**
+ * @brief Check if the charger has terminated because the battery is full
+ *
+ * True only when the charger reports normal charge completion (with external
+ * power still present). False while charging, on charger faults, and on boards
+ * that cannot observe charge termination.
+ *
+ * @return true if charging is complete, false otherwise
+ */
+bool board_hal_is_battery_full(void);
+
+/**
  * @brief Check if USB power is connected
  *
  * @return true if USB connected, false otherwise

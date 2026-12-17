@@ -151,6 +151,12 @@ bool board_hal_is_charging(void)
     return usb_serial_jtag_is_connected();
 }
 
+bool board_hal_is_battery_full(void)
+{
+    // No readable charge-status line; charge termination is not observable.
+    return false;
+}
+
 bool board_hal_is_usb_connected(void)
 {
     return usb_serial_jtag_is_connected();

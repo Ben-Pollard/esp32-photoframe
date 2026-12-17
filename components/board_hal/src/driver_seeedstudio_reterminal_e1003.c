@@ -290,6 +290,11 @@ bool board_hal_is_charging(void)
     return sy6974b_is_charging();
 }
 
+bool board_hal_is_battery_full(void)
+{
+    return sy6974b_is_charge_done();
+}
+
 bool board_hal_is_usb_connected(void)
 {
     // Prefer the charger's power-good (detects any USB/adapter input); fall back

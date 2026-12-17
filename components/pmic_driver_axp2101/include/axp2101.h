@@ -20,6 +20,7 @@ void axp2101_isCharging_task(void *arg);
 int axp2101_get_battery_percent(void);
 int axp2101_get_battery_voltage(void);
 bool axp2101_is_charging(void);
+bool axp2101_is_charge_done(void);
 bool axp2101_is_battery_connected(void);
 bool axp2101_is_usb_connected(void);
 

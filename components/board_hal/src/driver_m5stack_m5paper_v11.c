@@ -331,6 +331,12 @@ bool board_hal_is_charging(void)
     return false;
 }
 
+bool board_hal_is_battery_full(void)
+{
+    // No I2C charger/status line; charge termination is not observable.
+    return false;
+}
+
 bool board_hal_is_usb_connected(void)
 {
     // No VBUS sense GPIO, no I2C charger to ask, and the ESP32 has no
