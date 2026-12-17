@@ -35,10 +35,10 @@ extern const uint8_t index_css_start[] asm("_binary_index_css_gz_start");
 extern const uint8_t index_css_end[] asm("_binary_index_css_gz_end");
 extern const uint8_t index_js_start[] asm("_binary_index_js_gz_start");
 extern const uint8_t index_js_end[] asm("_binary_index_js_gz_end");
-extern const uint8_t index2_js_start[] asm("_binary_index2_js_gz_start");
-extern const uint8_t index2_js_end[] asm("_binary_index2_js_gz_end");
-extern const uint8_t exif_reader_js_start[] asm("_binary_exif_reader_js_gz_start");
-extern const uint8_t exif_reader_js_end[] asm("_binary_exif_reader_js_gz_end");
+extern const uint8_t src_js_start[] asm("_binary_src_js_gz_start");
+extern const uint8_t src_js_end[] asm("_binary_src_js_gz_end");
+extern const uint8_t exif_js_start[] asm("_binary_exif_js_gz_start");
+extern const uint8_t exif_js_end[] asm("_binary_exif_js_gz_end");
 extern const uint8_t browser_js_start[] asm("_binary_browser_js_gz_start");
 extern const uint8_t browser_js_end[] asm("_binary_browser_js_gz_end");
 extern const uint8_t vite_browser_external_js_start[] asm(
@@ -91,21 +91,21 @@ static esp_err_t provision_js_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-static esp_err_t provision_js2_handler(httpd_req_t *req)
+static esp_err_t provision_src_js_handler(httpd_req_t *req)
 {
-    const size_t index2_js_size = (index2_js_end - index2_js_start);
+    const size_t src_js_size = (src_js_end - src_js_start);
     httpd_resp_set_type(req, "application/javascript");
     httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
-    httpd_resp_send(req, (const char *) index2_js_start, index2_js_size);
+    httpd_resp_send(req, (const char *) src_js_start, src_js_size);
     return ESP_OK;
 }
 
 static esp_err_t provision_exif_js_handler(httpd_req_t *req)
 {
-    const size_t exif_reader_js_size = (exif_reader_js_end - exif_reader_js_start);
+    const size_t exif_js_size = (exif_js_end - exif_js_start);
     httpd_resp_set_type(req, "application/javascript");
     httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
-    httpd_resp_send(req, (const char *) exif_reader_js_start, exif_reader_js_size);
+    httpd_resp_send(req, (const char *) exif_js_start, exif_js_size);
     return ESP_OK;
 }
 
@@ -571,13 +571,13 @@ esp_err_t wifi_provisioning_start_ap(void)
                               .user_ctx = NULL};
         httpd_register_uri_handler(provisioning_server, &js_uri);
 
-        httpd_uri_t js2_uri = {.uri = "/assets/index2.js",
+        httpd_uri_t src_uri = {.uri = "/assets/src.js",
                                .method = HTTP_GET,
-                               .handler = provision_js2_handler,
+                               .handler = provision_src_js_handler,
                                .user_ctx = NULL};
-        httpd_register_uri_handler(provisioning_server, &js2_uri);
+        httpd_register_uri_handler(provisioning_server, &src_uri);
 
-        httpd_uri_t exif_uri = {.uri = "/assets/exif-reader.js",
+        httpd_uri_t exif_uri = {.uri = "/assets/exif.js",
                                 .method = HTTP_GET,
                                 .handler = provision_exif_js_handler,
                                 .user_ctx = NULL};
